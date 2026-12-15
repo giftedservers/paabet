@@ -1,27 +1,36 @@
 # PAABET Android
 
-Native Android client for PAABET, built with Kotlin, Jetpack Compose, Retrofit and OkHttp.
+Native Android client for PAABET using Kotlin, Jetpack Compose, Retrofit and OkHttp.
 
-## Current implementation
-- Native Compose interface with game, wallet, history and account sections.
-- Sign-in and registration screens.
-- Retrofit API declarations for the existing PAABET PHP JSON API.
-- Persistent PHP session-cookie storage using AndroidX Security Crypto.
-- CSRF token support for authenticated POST requests.
-- GitHub Actions workflow for a debug APK build.
+## Implemented in the Android branch
+- Native game, wallet, history and account screens.
+- Live public round polling and client-side multiplier display using server-provided growth settings.
+- Two bet slots with place, cancel and cash-out requests sent to the existing backend.
+- Phone / optional email registration with an explicit 18+ confirmation.
+- Phone or verified-email login and SMS OTP challenge verification.
+- Encrypted persistence of the backend's `__Host-PaaPlayer` session cookie.
+- CSRF header support for authenticated POST requests.
+- Wallet balance, M-Pesa deposit / withdrawal requests, transaction history and pending deposit status refresh.
+- Deposit limit and self-exclusion controls.
+- Server-configured payment availability respected by the wallet UI.
+- GitHub Actions debug APK build and artifact upload.
 
 Backend base URL: https://www.paabet.co.ke
 
 ## Build locally
-Open the project in Android Studio with JDK 17, sync Gradle, then run the app configuration.
-The CI workflow builds a debug APK; a release AAB must be built with a properly configured
-release signing key. Never commit signing keys or passwords.
+Open the project in Android Studio with JDK 17, sync Gradle and run the app.
+The GitHub Actions workflow builds a debug APK. A Play Store release AAB requires a separately
+configured release signing key. Never commit signing keys or passwords.
 
-## Important remaining work
-This is an initial development scaffold, not a tested production app or Play Store-ready release.
-Before any wagering/payment launch, complete API response mapping and error handling, full live
-round updates and cash-out/cancel UX, verify M-Pesa status reconciliation, implement native account
-security and responsible-play controls, test on devices, and complete privacy/security review.
+## Not yet release-ready
+- Complete device and end-to-end testing against a PAABET staging environment.
+- Validate all game states, round transitions, cash-out timing and failure recovery.
+- Validate Daraja sandbox payment flows, reconciliation and withdrawal edge cases.
+- Finish native account security / recovery screens and accessibility review.
+- Add final app icon, store listing, privacy policy and Data safety disclosures.
+- Complete security review and Play Console testing tracks.
+- Confirm current Google Play eligibility, gambling licence coverage, age checks and geolocation
+  requirements for every target market before enabling real-money play.
 
-Real-money gambling distribution requires Google Play approval and compliance with the applicable
-licensing, age verification and geographic requirements. No approval is implied by this code.
+This repository does not imply licensing, regulatory clearance or Google Play approval.
+Never enable real-money wagering in an unapproved market.
