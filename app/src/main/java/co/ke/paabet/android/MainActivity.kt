@@ -146,11 +146,11 @@ fun PaabetApp(client: ApiClient) {
             }
         }
         if (authOpen) AuthDialog(onDismiss = { authOpen = false },
-            onSubmit = { identifier, password, register, name, phone ->
+            onSubmit = { identifier, password, register, phone, ageConfirmed ->
                 scope.launch {
                     busy = true
                     runCatching {
-                        if (register) api.register(RegisterRequest(phone, identifier, password, true))
+                        if (register) api.register(RegisterRequest(phone, identifier, password, ageConfirmed))
                         else api.login(LoginRequest(identifier, password))
                     }.onSuccess { result ->
                         client.csrf.token = result.csrf
@@ -259,20 +259,25 @@ fun PaabetApp(client: ApiClient) {
 }
 
 @Composable private fun AuthDialog(onDismiss: () -> Unit,
-    onSubmit: (String, String, Boolean, String, String) -> Unit, busy: Boolean) {
+    onSubmit: (String, String, Boolean, String, Boolean) -> Unit, busy: Boolean) {
     var register by remember { mutableStateOf(false) }
     var identifier by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var ageConfirmed by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (register) "Create account" else "Sign in") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (register) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Full name") })
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone (+254...)") })
+                    OutlinedTextField(phone, { phone = it }, label = { Text("M-Pesa phone number") })
+                    OutlinedTextField(identifier, { identifier = it }, label = { Text("Email address") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = ageConfirmed, onCheckedChange = { ageConfirmed = it })
+                        Text("I confirm I am 18 or older", fontSize = 12.sp)
+                    }
+                } else {
+                    OutlinedTextField(identifier, { identifier = it }, label = { Text("Phone or verified email") })
                 }
-                OutlinedTextField(identifier, { identifier = it }, label = { Text("Email or phone") })
                 OutlinedTextField(password, { password = it }, label = { Text("Password") },
                     visualTransformation = PasswordVisualTransformation())
                 TextButton(onClick = { register = !register }) {
@@ -280,7 +285,7 @@ fun PaabetApp(client: ApiClient) {
                 }
             }
         },
-        confirmButton = { Button(enabled = !busy, onClick = { onSubmit(identifier, password, register, name, phone) }) {
+        confirmButton = { Button(enabled = !busy && (!register || ageConfirmed), onClick = { onSubmit(identifier, password, register, phone, ageConfirmed) }) {
             Text(if (busy) "Please wait…" else if (register) "Register" else "Sign in")
         } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
