@@ -140,14 +140,20 @@ fun PaabetApp(client: ApiClient) {
                         onDeposit = { v ->
                             scope.launch {
                                 runCatching { api.deposit(AmountRequest(v)) }
-                                    .onSuccess { snack.showSnackbar("M-Pesa prompt requested. Check your phone."); reload() }
+                                    .onSuccess { snack.showSnackbar(it.message ?: "M-Pesa prompt requested. Check your phone."); reload() }
                                     .onFailure { snack.showSnackbar(it.message ?: "Deposit failed") }
                             }
                         }, onWithdraw = { v ->
                             scope.launch {
                                 runCatching { api.withdraw(AmountRequest(v)) }
-                                    .onSuccess { snack.showSnackbar("Withdrawal submitted"); reload() }
+                                    .onSuccess { snack.showSnackbar(it.message ?: "Withdrawal submitted"); reload() }
                                     .onFailure { snack.showSnackbar(it.message ?: "Withdrawal failed") }
+                            }
+                        }, onCheckDeposit = { id ->
+                            scope.launch {
+                                runCatching { api.depositStatus(id) }
+                                    .onSuccess { snack.showSnackbar("Deposit status: ${it.status ?: "unknown"}"); reload() }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Could not refresh payment") }
                             }
                         })
                     "History" -> HistoryPage(betList)
@@ -298,9 +304,9 @@ fun PaabetApp(client: ApiClient) {
 }
 
 @Composable private fun WalletPage(signedIn: Boolean, wallet: ApiResponse?, onLogin: () -> Unit,
-                                   onDeposit: (Int) -> Unit, onWithdraw: (Int) -> Unit) {
+                                   onDeposit: (Int) -> Unit, onWithdraw: (Int) -> Unit, onCheckDeposit: (Long) -> Unit) {
     var amount by remember { mutableStateOf("100") }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle("Your wallet", "M-Pesa deposits and withdrawals")
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(20.dp)) {
             Text("AVAILABLE BALANCE", color = Muted, fontSize = 11.sp)
@@ -314,6 +320,22 @@ fun PaabetApp(client: ApiClient) {
             modifier = Modifier.fillMaxWidth()) { Text("Withdraw to M-Pesa") }
         Text("A payment is credited only after server confirmation. Avoid repeating pending requests.",
             color = Muted, fontSize = 12.sp)
+        Text("Recent transactions", fontWeight = FontWeight.Bold)
+        wallet?.transactions?.forEach { txn ->
+            Row(
+                Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(10.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${txn.kind ?: "Payment"} · KES ${txn.amount_kes ?: 0}")
+                    Text(txn.status ?: "unknown", color = Muted, fontSize = 12.sp)
+                    if (!txn.receipt.isNullOrBlank()) Text(txn.receipt, color = Muted, fontSize = 10.sp)
+                }
+                if (txn.kind == "deposit" && txn.status == "pending" && txn.id != null) {
+                    TextButton(onClick = { onCheckDeposit(txn.id) }) { Text("Refresh") }
+                }
+            }
+        }
     }
 }
 
