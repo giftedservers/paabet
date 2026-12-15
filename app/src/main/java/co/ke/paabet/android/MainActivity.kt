@@ -1,0 +1,264 @@
+package co.ke.paabet.android
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import co.ke.paabet.android.data.*
+import kotlinx.coroutines.launch
+
+private val Forest = Color(0xFF08110D)
+private val Panel = Color(0xFF14231B)
+private val Lime = Color(0xFFB7F36B)
+private val Muted = Color(0xFF9AA99E)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val client = ApiFactory.create(this)
+        setContent { PaabetApp(client) }
+    }
+}
+
+@Composable
+fun PaabetApp(client: ApiClient) {
+    val api = client.api
+    var tab by remember { mutableStateOf("Game") }
+    var user by remember { mutableStateOf<UserDto?>(null) }
+    var game by remember { mutableStateOf<GameStateDto?>(null) }
+    var wallet by remember { mutableStateOf<ApiResponse?>(null) }
+    var betList by remember { mutableStateOf<List<BetDto>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var authOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val snack = remember { SnackbarHostState() }
+
+    suspend fun reload() {
+        val me = api.me()
+        client.csrf.token = me.csrf
+        user = me.user
+        if (user != null) {
+            game = api.state().state
+            wallet = api.wallet()
+            betList = api.bets().bets ?: emptyList()
+        }
+    }
+    LaunchedEffect(Unit) {
+        runCatching { reload() }.onFailure { snack.showSnackbar(it.message ?: "Connection failed") }
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Lime, background = Forest,
+        surface = Panel, onPrimary = Forest, onBackground = Color.White, onSurface = Color.White)) {
+        Scaffold(containerColor = Forest, snackbarHost = { SnackbarHost(snack) },
+            bottomBar = {
+                NavigationBar(containerColor = Panel) {
+                    listOf("Game", "Wallet", "History", "Account").forEach { item ->
+                        NavigationBarItem(selected = tab == item, onClick = { tab = item },
+                            icon = { Icon(when (item) {
+                                "Game" -> Icons.Default.Casino
+                                "Wallet" -> Icons.Default.AccountBalanceWallet
+                                "History" -> Icons.Default.History
+                                else -> Icons.Default.Person
+                            }, contentDescription = item) },
+                            label = { Text(item) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Lime,
+                                selectedTextColor = Lime, indicatorColor = Forest, unselectedTextColor = Muted))
+                    }
+                }
+            }) { inset ->
+            Column(Modifier.fillMaxSize().padding(inset).padding(horizontal = 18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("PAABET", color = Lime, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                        Text("PLAY RESPONSIBLY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                    }
+                    TextButton(onClick = { authOpen = true }) { Text(if (user == null) "Sign in" else (user?.name ?: "Account")) }
+                }
+                when (tab) {
+                    "Game" -> GamePage(game, user != null,
+                        onRefresh = { scope.launch { runCatching { reload() }.onFailure { snack.showSnackbar(it.message ?: "Refresh failed") } } },
+                        onLogin = { authOpen = true },
+                        onBet = { stake ->
+                            scope.launch {
+                                runCatching { api.placeBet(BetRequest(slot = 1, amount = stake)) }
+                                    .onSuccess { reload(); snack.showSnackbar("Bet request sent") }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Bet failed") }
+                            }
+                        })
+                    "Wallet" -> WalletPage(user != null, wallet, onLogin = { authOpen = true },
+                        onDeposit = { v ->
+                            scope.launch {
+                                runCatching { api.deposit(AmountRequest(v)) }
+                                    .onSuccess { snack.showSnackbar("M-Pesa prompt requested. Check your phone."); reload() }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Deposit failed") }
+                            }
+                        }, onWithdraw = { v ->
+                            scope.launch {
+                                runCatching { api.withdraw(AmountRequest(v)) }
+                                    .onSuccess { snack.showSnackbar("Withdrawal submitted"); reload() }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Withdrawal failed") }
+                            }
+                        })
+                    "History" -> HistoryPage(betList)
+                    else -> AccountPage(user, onSignIn = { authOpen = true }, onSignOut = {
+                        scope.launch {
+                            runCatching { api.logout() }
+                            user = null
+                            reload()
+                        }
+                    })
+                }
+            }
+        }
+        if (authOpen) AuthDialog(onDismiss = { authOpen = false },
+            onSubmit = { identifier, password, register, name, phone ->
+                scope.launch {
+                    busy = true
+                    runCatching {
+                        if (register) api.register(RegisterRequest(name, identifier, phone, password))
+                        else api.login(LoginRequest(identifier, password))
+                    }.onSuccess { result ->
+                        client.csrf.token = result.csrf
+                        user = result.user
+                        authOpen = false
+                        runCatching { reload() }
+                    }.onFailure { snack.showSnackbar(it.message ?: "Authentication failed") }
+                    busy = false
+                }
+            }, busy = busy)
+    }
+}
+
+@Composable private fun SectionTitle(title: String, subtitle: String) {
+    Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Text(subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 14.dp))
+}
+
+@Composable private fun GamePage(game: GameStateDto?, signedIn: Boolean, onRefresh: () -> Unit,
+                                 onLogin: () -> Unit, onBet: (Int) -> Unit) {
+    var amount by remember { mutableStateOf("10") }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { SectionTitle("Crash game", "Follow live rounds and recent results") }
+        item {
+            Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("CURRENT MULTIPLIER", color = Muted, fontSize = 11.sp)
+                Text("${"%.2f".format(game?.round?.multiplier ?: 1.0)}x",
+                    color = Lime, fontSize = 52.sp, fontWeight = FontWeight.Black)
+                Text(game?.round?.status?.uppercase() ?: "CONNECTING", color = Muted)
+                OutlinedButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, null); Text(" Refresh") }
+            }
+        }
+        item {
+            Column(Modifier.background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
+                Text("PLACE YOUR BET", fontWeight = FontWeight.Bold)
+                OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Stake (KES)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                Button(onClick = { if (signedIn) onBet(amount.toIntOrNull() ?: 0) else onLogin() },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text(if (signedIn) "PLACE BET" else "SIGN IN TO PLAY")
+                }
+                Text("18+ only. Only stake what you can afford to lose.", color = Muted, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable private fun WalletPage(signedIn: Boolean, wallet: ApiResponse?, onLogin: () -> Unit,
+                                   onDeposit: (Int) -> Unit, onWithdraw: (Int) -> Unit) {
+    var amount by remember { mutableStateOf("100") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("Your wallet", "M-Pesa deposits and withdrawals")
+        Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(20.dp)) {
+            Text("AVAILABLE BALANCE", color = Muted, fontSize = 11.sp)
+            Text("KES ${wallet?.balance ?: 0}", color = Lime, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Amount (KES)") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Button(onClick = { if (signedIn) onDeposit(amount.toIntOrNull() ?: 0) else onLogin() },
+            modifier = Modifier.fillMaxWidth()) { Text("Deposit with M-Pesa") }
+        OutlinedButton(onClick = { if (signedIn) onWithdraw(amount.toIntOrNull() ?: 0) else onLogin() },
+            modifier = Modifier.fillMaxWidth()) { Text("Withdraw to M-Pesa") }
+        Text("A payment is credited only after server confirmation. Avoid repeating pending requests.",
+            color = Muted, fontSize = 12.sp)
+    }
+}
+
+@Composable private fun HistoryPage(bets: List<BetDto>) {
+    Column {
+        SectionTitle("Bet history", "Your recent game activity")
+        if (bets.isEmpty()) Text("No bets to show. Sign in to load your history.", color = Muted)
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(bets) { bet ->
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column { Text("Round ${bet.round_id ?: "—"}"); Text("Slot ${bet.slot ?: 1}", color = Muted, fontSize = 11.sp) }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("KES ${bet.amount ?: 0}"); Text(bet.status ?: "Unknown", color = Lime, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AccountPage(user: UserDto?, onSignIn: () -> Unit, onSignOut: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("Account", "Security and responsible play")
+        if (user == null) Button(onClick = onSignIn) { Text("Sign in / Create account") }
+        else {
+            Text(user.name ?: user.email ?: "PAABET player", fontWeight = FontWeight.Bold)
+            Text(user.phone ?: "", color = Muted)
+            OutlinedButton(onClick = onSignOut) { Text("Sign out") }
+        }
+        Divider(color = Panel)
+        Text("Responsible play", fontWeight = FontWeight.Bold)
+        Text("18+ only. Gambling can be addictive. Only stake what you can afford to lose.", color = Muted)
+        Text("Limits and self-exclusion controls need final native API integration and validation before release.", color = Muted)
+    }
+}
+
+@Composable private fun AuthDialog(onDismiss: () -> Unit,
+    onSubmit: (String, String, Boolean, String, String) -> Unit, busy: Boolean) {
+    var register by remember { mutableStateOf(false) }
+    var identifier by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (register) "Create account" else "Sign in") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (register) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Full name") })
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone (+254...)") })
+                }
+                OutlinedTextField(identifier, { identifier = it }, label = { Text("Email or phone") })
+                OutlinedTextField(password, { password = it }, label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation())
+                TextButton(onClick = { register = !register }) {
+                    Text(if (register) "Already registered? Sign in" else "Create an account")
+                }
+            }
+        },
+        confirmButton = { Button(enabled = !busy, onClick = { onSubmit(identifier, password, register, name, phone) }) {
+            Text(if (busy) "Please wait…" else if (register) "Register" else "Sign in")
+        } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
