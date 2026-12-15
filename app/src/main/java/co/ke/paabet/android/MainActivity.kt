@@ -50,6 +50,8 @@ fun PaabetApp(client: ApiClient) {
     var betList by remember { mutableStateOf<List<BetDto>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var authOpen by remember { mutableStateOf(false) }
+    var otpOpen by remember { mutableStateOf(false) }
+    var otpPhone by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
 
@@ -154,13 +156,46 @@ fun PaabetApp(client: ApiClient) {
                         else api.login(LoginRequest(identifier, password))
                     }.onSuccess { result ->
                         client.csrf.token = result.csrf
-                        user = result.user
-                        authOpen = false
-                        runCatching { reload() }
+                        if (result.otp_required) {
+                            otpPhone = result.phone
+                            authOpen = false
+                            otpOpen = true
+                        } else {
+                            user = result.user
+                            authOpen = false
+                            runCatching { reload() }
+                        }
                     }.onFailure { snack.showSnackbar(it.message ?: "Authentication failed") }
                     busy = false
                 }
             }, busy = busy)
+        if (otpOpen) {
+            OtpDialog(
+                phone = otpPhone,
+                busy = busy,
+                onDismiss = { otpOpen = false },
+                onResend = {
+                    scope.launch {
+                        runCatching { api.resendLoginOtp() }
+                            .onSuccess { snack.showSnackbar(it.message ?: "A new code was requested") }
+                            .onFailure { snack.showSnackbar(it.message ?: "Could not resend code") }
+                    }
+                },
+                onVerify = { code ->
+                    scope.launch {
+                        busy = true
+                        runCatching { api.verifyLoginOtp(OtpRequest(code)) }
+                            .onSuccess { result ->
+                                client.csrf.token = result.csrf
+                                otpOpen = false
+                                runCatching { reload() }
+                            }
+                            .onFailure { snack.showSnackbar(it.message ?: "Code verification failed") }
+                        busy = false
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -289,4 +324,33 @@ fun PaabetApp(client: ApiClient) {
             Text(if (busy) "Please wait…" else if (register) "Register" else "Sign in")
         } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+
+@Composable
+private fun OtpDialog(
+    phone: String?, busy: Boolean, onDismiss: () -> Unit,
+    onResend: () -> Unit, onVerify: (String) -> Unit
+) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Verify sign-in") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Enter the six-digit SMS code sent to ${phone ?: "your registered phone"}.")
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    label = { Text("SMS code") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                TextButton(onClick = onResend) { Text("Resend code") }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && code.length == 6, onClick = { onVerify(code) }) { Text("Verify") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
