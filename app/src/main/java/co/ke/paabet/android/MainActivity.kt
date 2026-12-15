@@ -151,13 +151,36 @@ fun PaabetApp(client: ApiClient) {
                             }
                         })
                     "History" -> HistoryPage(betList)
-                    else -> AccountPage(user, onSignIn = { authOpen = true }, onSignOut = {
-                        scope.launch {
-                            runCatching { api.logout() }
-                            user = null
-                            reload()
+                    else -> AccountPage(
+                        user = user,
+                        onSignIn = { authOpen = true },
+                        onSignOut = {
+                            scope.launch {
+                                runCatching { api.logout() }
+                                client.csrf.token = null
+                                user = null
+                                wallet = null
+                                game = null
+                            }
+                        },
+                        onSetLimit = { limit ->
+                            scope.launch {
+                                runCatching { api.setLimits(LimitsRequest(limit)) }
+                                    .onSuccess { reload(); snack.showSnackbar(it.message ?: "Limit request submitted") }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Could not update limit") }
+                            }
+                        },
+                        onExclude = { days ->
+                            scope.launch {
+                                runCatching { api.selfExclude(ExcludeRequest(days)) }
+                                    .onSuccess {
+                                        reload()
+                                        snack.showSnackbar(it.message ?: "Self-exclusion processed")
+                                    }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Could not process self-exclusion") }
+                            }
                         }
-                    })
+                    )
                 }
             }
         }
@@ -312,19 +335,51 @@ fun PaabetApp(client: ApiClient) {
     }
 }
 
-@Composable private fun AccountPage(user: UserDto?, onSignIn: () -> Unit, onSignOut: () -> Unit) {
+@Composable private fun AccountPage(
+    user: UserDto?, onSignIn: () -> Unit, onSignOut: () -> Unit,
+    onSetLimit: (Int) -> Unit, onExclude: (Int) -> Unit
+) {
+    var limit by remember(user?.deposit_limit_kes) { mutableStateOf(user?.deposit_limit_kes?.toString() ?: "") }
+    var days by remember { mutableStateOf("7") }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle("Account", "Security and responsible play")
-        if (user == null) Button(onClick = onSignIn) { Text("Sign in / Create account") }
-        else {
-            Text(user.name ?: user.email ?: "PAABET player", fontWeight = FontWeight.Bold)
-            Text(user.phone ?: "", color = Muted)
+        if (user == null) {
+            Button(onClick = onSignIn) { Text("Sign in / Create account") }
+        } else {
+            Text(user.email ?: user.phone ?: "PAABET player", fontWeight = FontWeight.Bold)
+            Text(if (user.phone_verified) "Phone verified" else "Phone not yet verified", color = Muted)
             OutlinedButton(onClick = onSignOut) { Text("Sign out") }
+            Divider(color = Panel)
+            Text("Daily deposit limit (KES)", fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = limit, onValueChange = { limit = it.filter(Char::isDigit) },
+                label = { Text("Limit per rolling 24 hours") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                enabled = limit.toIntOrNull() != null,
+                onClick = { limit.toIntOrNull()?.let(onSetLimit) }
+            ) { Text("Request deposit limit change") }
+            Divider(color = Panel)
+            Text("Self-exclusion", fontWeight = FontWeight.Bold)
+            Text("Self-exclusion prevents betting for the chosen period. This action may not be reversible early.",
+                color = Muted, fontSize = 12.sp)
+            OutlinedTextField(
+                value = days, onValueChange = { days = it.filter(Char::isDigit) },
+                label = { Text("Number of days (1–3650)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+                enabled = (days.toIntOrNull() ?: 0) in 1..3650,
+                onClick = { days.toIntOrNull()?.let(onExclude) }
+            ) { Text("Confirm self-exclusion") }
         }
         Divider(color = Panel)
         Text("Responsible play", fontWeight = FontWeight.Bold)
-        Text("18+ only. Gambling can be addictive. Only stake what you can afford to lose.", color = Muted)
-        Text("Limits and self-exclusion controls need final native API integration and validation before release.", color = Muted)
+        Text("18+ only. Gambling can be addictive. Only stake what you can afford to lose. If gambling stops being fun, take a break and seek support.",
+            color = Muted)
     }
 }
 
