@@ -60,11 +60,14 @@ fun PaabetApp(client: ApiClient) {
         val me = api.me()
         client.csrf.token = me.csrf
         user = me.user
+        val stateResponse = api.state()
+        game = GameStateDto(now_ms = stateResponse.now_ms, round = stateResponse.round, history = stateResponse.history, bets = stateResponse.bets ?: emptyList(), me = stateResponse.me)
         if (user != null) {
-            val stateResponse = api.state()
-            game = GameStateDto(now_ms = stateResponse.now_ms, round = stateResponse.round, history = stateResponse.history, bets = stateResponse.bets ?: emptyList(), me = stateResponse.me)
             wallet = api.wallet()
             betList = api.bets().bets ?: emptyList()
+        } else {
+            wallet = null
+            betList = emptyList()
         }
     }
     LaunchedEffect(Unit) {
@@ -72,7 +75,7 @@ fun PaabetApp(client: ApiClient) {
     }
 
     LaunchedEffect(user?.id) {
-        while (user != null) {
+        while (true) {
             val t0 = System.currentTimeMillis()
             try {
                 val response = api.state()
