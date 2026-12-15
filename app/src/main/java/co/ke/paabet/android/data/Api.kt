@@ -7,6 +7,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Interceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -16,28 +17,91 @@ import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 private const val BASE_URL = "https://www.paabet.co.ke/"
+private const val PLAYER_COOKIE = "__Host-PaaPlayer"
 
 class SecureSessionStore(context: Context) {
     private val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-    private val prefs = EncryptedSharedPreferences.create(context, "paabet_session", key,
+    private val prefs = EncryptedSharedPreferences.create(
+        context, "paabet_session", key,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
     fun load(): String? = prefs.getString("cookie", null)
-    fun save(value: String?) { prefs.edit().apply { if (value == null) remove("cookie") else putString("cookie", value) }.apply() }
+    fun save(value: String?) {
+        prefs.edit().apply {
+            if (value == null) remove("cookie") else putString("cookie", value)
+        }.apply()
+    }
 }
+
 class SessionCookieJar(private val store: SecureSessionStore) : CookieJar {
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) { cookies.firstOrNull { it.name == "PHPSESSID" }?.let { store.save(it.toString()) } }
-    override fun loadForRequest(url: HttpUrl): List<Cookie> = store.load()?.let { Cookie.parse(url, it) }?.let(::listOf) ?: emptyList()
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        cookies.firstOrNull { it.name == PLAYER_COOKIE }?.let { cookie ->
+            store.save(if (cookie.expiresAt <= System.currentTimeMillis()) null else cookie.toString())
+        }
+    }
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val raw = store.load() ?: return emptyList()
+        val cookie = Cookie.parse(url, raw) ?: return emptyList()
+        if (!cookie.matches(url) || cookie.expiresAt <= System.currentTimeMillis()) {
+            store.save(null)
+            return emptyList()
+        }
+        return listOf(cookie)
+    }
 }
-data class UserDto(val id: Long? = null, val name: String? = null, val email: String? = null, val phone: String? = null, val balance: Long? = null)
-data class RoundDto(val id: Long? = null, val status: String? = null, val multiplier: Double? = null, val started_at_ms: Long? = null)
-data class BetDto(val id: Long? = null, val round_id: Long? = null, val amount: Long? = null, val status: String? = null, val payout: Long? = null, val slot: Int? = null)
-data class GameStateDto(val round: RoundDto? = null, val history: List<Any>? = null, val bets: List<BetDto>? = null)
-data class ApiResponse(val ok: Boolean = false, val csrf: String? = null, val message: String? = null, val user: UserDto? = null, val balance: Long? = null, val state: GameStateDto? = null, val round: RoundDto? = null, val bets: List<BetDto>? = null, val id: Long? = null, val status: String? = null)
+
+data class UserDto(
+    val id: Long? = null, val name: String? = null, val email: String? = null,
+    val phone: String? = null, val balance: Long? = null,
+    val phone_verified: Boolean = false, val turnover_required: Long = 0,
+    val deposit_limit_kes: Int? = null, val excluded_until: Long? = null
+)
+data class RoundDto(
+    val id: Long? = null, val status: String? = null,
+    val starts_at_ms: Long? = null, val multiplier: Double? = null
+)
+data class HistoryDto(val id: Long? = null, val crash_cents: Long? = null)
+data class BetDto(
+    val id: Long? = null, val round_id: Long? = null, val amount: Long? = null,
+    val status: String? = null, val payout: Long? = null, val slot: Int? = null,
+    val cashout_cents: Long? = null, val auto_cashout_cents: Long? = null
+)
+data class MeGameDto(val balance: Long? = null, val bets: List<BetDto> = emptyList())
+data class GameStateDto(
+    val now_ms: Long? = null, val round: RoundDto? = null,
+    val history: List<HistoryDto> = emptyList(), val bets: List<BetDto> = emptyList(),
+    val me: MeGameDto? = null
+)
+data class LimitsDto(
+    val deposit_min_kes: Int? = null, val deposit_max_kes: Int? = null,
+    val deposit_24h_limit_kes: Int? = null, val deposit_24h_remaining_kes: Int? = null,
+    val withdraw_min_kes: Int? = null, val withdraw_max_kes: Int? = null,
+    val withdraw_24h_remaining_kes: Int? = null, val withdraw_available_kes: Int? = null
+)
+data class TransactionDto(
+    val id: Long? = null, val kind: String? = null, val amount_kes: Long? = null,
+    val status: String? = null, val receipt: String? = null, val created_at: Long? = null
+)
+data class ApiResponse(
+    val ok: Boolean = false, val csrf: String? = null, val message: String? = null,
+    val user: UserDto? = null, val balance: Long? = null,
+    val state: GameStateDto? = null, val round: RoundDto? = null,
+    val history: List<HistoryDto> = emptyList(), val bets: List<BetDto>? = null,
+    val transactions: List<TransactionDto> = emptyList(), val limits: LimitsDto? = null,
+    val me: MeGameDto? = null, val id: Long? = null, val status: String? = null,
+    val otp_required: Boolean = false, val phone: String? = null,
+    val payout: Long? = null, val cashout_cents: Long? = null
+)
 data class LoginRequest(val identifier: String, val password: String)
-data class RegisterRequest(val name: String, val email: String, val phone: String, val password: String)
+data class RegisterRequest(val phone: String, val email: String, val password: String, val age: Boolean = true)
+data class OtpRequest(val sms_code: String)
 data class AmountRequest(val amount: Int)
-data class BetRequest(val slot: Int, val amount: Int, val auto_cashout_cents: Int? = null)
+data class BetRequest(val slot: Int, val amount: Int, val auto: Double? = null)
+data class RoundActionRequest(val round_id: Long, val slot: Int)
+data class LimitsRequest(val deposit_limit_kes: Int)
+data class ExcludeRequest(val days: Int)
+
 interface PaabetApi {
     @GET("api/config") suspend fun config(): ApiResponse
     @GET("api/me") suspend fun me(): ApiResponse
@@ -48,29 +112,44 @@ interface PaabetApi {
     @GET("api/deposit/status") suspend fun depositStatus(@Query("id") id: Long): ApiResponse
     @POST("api/login") suspend fun login(@Body body: LoginRequest): ApiResponse
     @POST("api/register") suspend fun register(@Body body: RegisterRequest): ApiResponse
+    @POST("api/login/otp/verify") suspend fun verifyLoginOtp(@Body body: OtpRequest): ApiResponse
+    @POST("api/login/otp/resend") suspend fun resendLoginOtp(@Body body: Map<String, String> = emptyMap()): ApiResponse
     @POST("api/logout") suspend fun logout(@Body body: Map<String, String> = emptyMap()): ApiResponse
     @POST("api/bet") suspend fun placeBet(@Body body: BetRequest): ApiResponse
+    @POST("api/cancel") suspend fun cancelBet(@Body body: RoundActionRequest): ApiResponse
+    @POST("api/cashout") suspend fun cashout(@Body body: RoundActionRequest): ApiResponse
     @POST("api/deposit") suspend fun deposit(@Body body: AmountRequest): ApiResponse
     @POST("api/withdraw") suspend fun withdraw(@Body body: AmountRequest): ApiResponse
+    @POST("api/limits") suspend fun setLimits(@Body body: LimitsRequest): ApiResponse
+    @POST("api/self-exclude") suspend fun selfExclude(@Body body: ExcludeRequest): ApiResponse
 }
-class CsrfInterceptor : okhttp3.Interceptor {
+
+class CsrfInterceptor : Interceptor {
     @Volatile var token: String? = null
-    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
-        val req = chain.request().newBuilder().apply {
-            if (original.method != "GET") token?.let { header("X-CSRF-TOKEN", it) }
-            header("Accept", "application/json")
-            header("X-Requested-With", "XMLHttpRequest")
-        }.build()
-        return chain.proceed(req)
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val original = chain.request()
+        val builder = original.newBuilder()
+            .header("Accept", "application/json")
+            .header("X-Requested-With", "XMLHttpRequest")
+        if (original.method != "GET") token?.let { builder.header("X-CSRF-Token", it) }
+        return chain.proceed(builder.build())
     }
 }
 data class ApiClient(val api: PaabetApi, val csrf: CsrfInterceptor)
+
 object ApiFactory {
     fun create(context: Context): ApiClient {
         val csrf = CsrfInterceptor()
-        val client = OkHttpClient.Builder().cookieJar(SessionCookieJar(SecureSessionStore(context)))
-            .addInterceptor(csrf).connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-        val api = Retrofit.Builder().baseUrl(BASE_URL).client(client).addConverterFactory(GsonConverterFactory.create()).build().create(PaabetApi::class.java)
+        val client = OkHttpClient.Builder()
+            .cookieJar(SessionCookieJar(SecureSessionStore(context)))
+            .addInterceptor(csrf)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .build()
+        val api = Retrofit.Builder().baseUrl(BASE_URL).client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build()
+            .create(PaabetApi::class.java)
         return ApiClient(api, csrf)
     }
 }
