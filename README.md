@@ -1,11 +1,27 @@
 # PAABET Android
 
-Native Android client for PAABET, built with Kotlin and Jetpack Compose.
+Native Android client for PAABET, built with Kotlin, Jetpack Compose, Retrofit and OkHttp.
 
-This repository is being bootstrapped with the Android application in a follow-up commit. The client is intended to use the existing PAABET PHP JSON API at https://www.paabet.co.ke.
+## Current implementation
+- Native Compose interface with game, wallet, history and account sections.
+- Sign-in and registration screens.
+- Retrofit API declarations for the existing PAABET PHP JSON API.
+- Persistent PHP session-cookie storage using AndroidX Security Crypto.
+- CSRF token support for authenticated POST requests.
+- GitHub Actions workflow for a debug APK build.
 
-## Security
-Never commit server environment files, database dumps, payment credentials, or production logs.
+Backend base URL: https://www.paabet.co.ke
 
-## Release
-This is a development project, not a Play Store approval or production-readiness claim. Before release, validate the app against the live API, complete security and privacy reviews, and verify Google Play eligibility and licensing for real-money gambling in each target market. Do not enable real-money play in unapproved regions.
+## Build locally
+Open the project in Android Studio with JDK 17, sync Gradle, then run the app configuration.
+The CI workflow builds a debug APK; a release AAB must be built with a properly configured
+release signing key. Never commit signing keys or passwords.
+
+## Important remaining work
+This is an initial development scaffold, not a tested production app or Play Store-ready release.
+Before any wagering/payment launch, complete API response mapping and error handling, full live
+round updates and cash-out/cancel UX, verify M-Pesa status reconciliation, implement native account
+security and responsible-play controls, test on devices, and complete privacy/security review.
+
+Real-money gambling distribution requires Google Play approval and compliance with the applicable
+licensing, age verification and geographic requirements. No approval is implied by this code.
