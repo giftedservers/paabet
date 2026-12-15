@@ -118,13 +118,13 @@ class MainActivity : ComponentActivity() {
 
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     offline.visibility = View.GONE
-                    progress.visibility = View.VISIBLE
-                    progress.progress = 5
+                    this@MainActivity.progress.visibility = View.VISIBLE
+                    this@MainActivity.progress.progress = 5
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
-                    progress.progress = 100
-                    progress.postDelayed({ progress.visibility = View.GONE }, 180)
+                    this@MainActivity.progress.progress = 100
+                    this@MainActivity.progress.postDelayed({ this@MainActivity.progress.visibility = View.GONE }, 180)
                     CookieManager.getInstance().flush()
                 }
 
@@ -144,8 +144,8 @@ class MainActivity : ComponentActivity() {
             }
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView, newProgress: Int) {
-                    progress.progress = newProgress
-                    progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                    this@MainActivity.progress.progress = newProgress
+                    this@MainActivity.progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
                 }
             }
             if (savedInstanceState == null) loadUrl(homeUrl) else restoreState(savedInstanceState)
@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showOffline() {
-        progress.visibility = View.GONE
+        this@MainActivity.progress.visibility = View.GONE
         offline.visibility = View.VISIBLE
     }
 
