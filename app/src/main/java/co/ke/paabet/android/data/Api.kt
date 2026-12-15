@@ -57,7 +57,7 @@ class CsrfInterceptor : okhttp3.Interceptor {
     @Volatile var token: String? = null
     override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
         val req = chain.request().newBuilder().apply {
-            token?.let { header("X-CSRF-TOKEN", it) }
+            if (original.method != "GET") token?.let { header("X-CSRF-TOKEN", it) }
             header("Accept", "application/json")
             header("X-Requested-With", "XMLHttpRequest")
         }.build()
