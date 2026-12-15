@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.ke.paabet.android.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val Forest = Color(0xFF08110D)
 private val Panel = Color(0xFF14231B)
@@ -44,6 +45,8 @@ fun PaabetApp(client: ApiClient) {
     var user by remember { mutableStateOf<UserDto?>(null) }
     var game by remember { mutableStateOf<GameStateDto?>(null) }
     var wallet by remember { mutableStateOf<ApiResponse?>(null) }
+    var config by remember { mutableStateOf<ApiResponse?>(null) }
+    var serverOffsetMs by remember { mutableLongStateOf(0L) }
     var betList by remember { mutableStateOf<List<BetDto>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var authOpen by remember { mutableStateOf(false) }
@@ -55,13 +58,28 @@ fun PaabetApp(client: ApiClient) {
         client.csrf.token = me.csrf
         user = me.user
         if (user != null) {
-            game = api.state().state
+            val stateResponse = api.state()
+            game = GameStateDto(now_ms = stateResponse.now_ms, round = stateResponse.round, history = stateResponse.history, bets = stateResponse.bets ?: emptyList(), me = stateResponse.me)
             wallet = api.wallet()
             betList = api.bets().bets ?: emptyList()
         }
     }
     LaunchedEffect(Unit) {
-        runCatching { reload() }.onFailure { snack.showSnackbar(it.message ?: "Connection failed") }
+        runCatching { config = api.config(); reload() }.onFailure { snack.showSnackbar(it.message ?: "Connection failed") }
+    }
+
+    LaunchedEffect(user?.id) {
+        while (user != null) {
+            val t0 = System.currentTimeMillis()
+            try {
+                val response = api.state()
+                val t1 = System.currentTimeMillis()
+                serverOffsetMs = (response.now_ms ?: t1) - ((t0 + t1) / 2)
+                game = GameStateDto(now_ms = response.now_ms, round = response.round, history = response.history, bets = response.bets ?: emptyList(), me = response.me)
+                val startAt = response.round?.starts_at_ms ?: Long.MAX_VALUE
+                delay(if (System.currentTimeMillis() + serverOffsetMs >= startAt) 250L else 900L)
+            } catch (_: Exception) { delay(2000L) }
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Lime, background = Forest,
@@ -92,7 +110,7 @@ fun PaabetApp(client: ApiClient) {
                     TextButton(onClick = { authOpen = true }) { Text(if (user == null) "Sign in" else (user?.name ?: "Account")) }
                 }
                 when (tab) {
-                    "Game" -> GamePage(game, user != null,
+                    "Game" -> GamePage(game, user != null, config, serverOffsetMs,
                         onRefresh = { scope.launch { runCatching { reload() }.onFailure { snack.showSnackbar(it.message ?: "Refresh failed") } } },
                         onLogin = { authOpen = true },
                         onBet = { stake ->
@@ -132,7 +150,7 @@ fun PaabetApp(client: ApiClient) {
                 scope.launch {
                     busy = true
                     runCatching {
-                        if (register) api.register(RegisterRequest(name, identifier, phone, password))
+                        if (register) api.register(RegisterRequest(phone, identifier, password, true))
                         else api.login(LoginRequest(identifier, password))
                     }.onSuccess { result ->
                         client.csrf.token = result.csrf
@@ -151,7 +169,7 @@ fun PaabetApp(client: ApiClient) {
     Text(subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 14.dp))
 }
 
-@Composable private fun GamePage(game: GameStateDto?, signedIn: Boolean, onRefresh: () -> Unit,
+@Composable private fun GamePage(game: GameStateDto?, signedIn: Boolean, config: ApiResponse?, serverOffsetMs: Long, onRefresh: () -> Unit,
                                  onLogin: () -> Unit, onBet: (Int) -> Unit) {
     var amount by remember { mutableStateOf("10") }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -160,7 +178,12 @@ fun PaabetApp(client: ApiClient) {
             Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp)).padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("CURRENT MULTIPLIER", color = Muted, fontSize = 11.sp)
-                Text("${"%.2f".format(game?.round?.multiplier ?: 1.0)}x",
+                val startAt = game?.round?.starts_at_ms ?: System.currentTimeMillis()
+                val elapsed = (System.currentTimeMillis() + serverOffsetMs - startAt).coerceAtLeast(0L)
+                val growth = config?.growth_rate ?: 0.0
+                val cap = config?.max_multiplier ?: 20.0
+                val currentMultiplier = if (System.currentTimeMillis() + serverOffsetMs >= startAt) minOf(cap, kotlin.math.floor(100.0 * kotlin.math.exp(growth * elapsed / 1000.0)) / 100.0) else 1.0
+                Text("${"%.2f".format(currentMultiplier)}x",
                     color = Lime, fontSize = 52.sp, fontWeight = FontWeight.Black)
                 Text(game?.round?.status?.uppercase() ?: "CONNECTING", color = Muted)
                 OutlinedButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, null); Text(" Refresh") }
@@ -188,7 +211,7 @@ fun PaabetApp(client: ApiClient) {
         SectionTitle("Your wallet", "M-Pesa deposits and withdrawals")
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(20.dp)) {
             Text("AVAILABLE BALANCE", color = Muted, fontSize = 11.sp)
-            Text("KES ${wallet?.balance ?: 0}", color = Lime, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text("KES ${wallet?.user?.balance?.div(100) ?: 0}", color = Lime, fontSize = 32.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Amount (KES)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -211,7 +234,7 @@ fun PaabetApp(client: ApiClient) {
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Column { Text("Round ${bet.round_id ?: "—"}"); Text("Slot ${bet.slot ?: 1}", color = Muted, fontSize = 11.sp) }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("KES ${bet.amount ?: 0}"); Text(bet.status ?: "Unknown", color = Lime, fontSize = 12.sp)
+                        Text("KES ${((bet.amount ?: 0L) / 100.0)}"); Text(bet.status ?: "Unknown", color = Lime, fontSize = 12.sp)
                     }
                 }
             }
