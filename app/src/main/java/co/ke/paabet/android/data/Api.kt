@@ -59,7 +59,7 @@ data class UserDto(
 )
 data class RoundDto(
     val id: Long? = null, val status: String? = null,
-    val starts_at_ms: Long? = null, val multiplier: Double? = null
+    val starts_at_ms: Long? = null
 )
 data class HistoryDto(val id: Long? = null, val crash_cents: Long? = null)
 data class BetDto(
@@ -86,12 +86,18 @@ data class TransactionDto(
 data class ApiResponse(
     val ok: Boolean = false, val csrf: String? = null, val message: String? = null,
     val user: UserDto? = null, val balance: Long? = null,
-    val state: GameStateDto? = null, val round: RoundDto? = null,
+    val now_ms: Long? = null, val round: RoundDto? = null,
     val history: List<HistoryDto> = emptyList(), val bets: List<BetDto>? = null,
-    val transactions: List<TransactionDto> = emptyList(), val limits: LimitsDto? = null,
-    val me: MeGameDto? = null, val id: Long? = null, val status: String? = null,
+    val me: MeGameDto? = null, val transactions: List<TransactionDto> = emptyList(),
+    val limits: LimitsDto? = null, val id: Long? = null, val status: String? = null,
     val otp_required: Boolean = false, val phone: String? = null,
-    val payout: Long? = null, val cashout_cents: Long? = null
+    val payout: Long? = null, val cashout_cents: Long? = null,
+    val growth_rate: Double? = null, val max_multiplier: Double? = null,
+    val min_bet: Int? = null, val max_bet: Int? = null,
+    val min_deposit: Int? = null, val max_deposit: Int? = null,
+    val min_withdraw: Int? = null, val max_withdraw: Int? = null,
+    val deposits_enabled: Boolean = false, val withdrawals_enabled: Boolean = false,
+    val mpesa_mode: String? = null
 )
 data class LoginRequest(val identifier: String, val password: String)
 data class RegisterRequest(val phone: String, val email: String, val password: String, val age: Boolean = true)
