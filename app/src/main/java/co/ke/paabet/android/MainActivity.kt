@@ -304,7 +304,7 @@ fun PaabetApp(client: ApiClient) {
         SectionTitle("Your wallet", "M-Pesa deposits and withdrawals")
         Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(20.dp)) {
             Text("AVAILABLE BALANCE", color = Muted, fontSize = 11.sp)
-            Text("KES ${wallet?.user?.balance?.div(100) ?: 0}", color = Lime, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(String.format(java.util.Locale.US, "KES %,.2f", (wallet?.user?.balance ?: 0L) / 100.0), color = Lime, fontSize = 32.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Amount (KES)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -327,7 +327,7 @@ fun PaabetApp(client: ApiClient) {
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Column { Text("Round ${bet.round_id ?: "—"}"); Text("Slot ${bet.slot ?: 1}", color = Muted, fontSize = 11.sp) }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("KES ${((bet.amount ?: 0L) / 100.0)}"); Text(bet.status ?: "Unknown", color = Lime, fontSize = 12.sp)
+                        Text(String.format(java.util.Locale.US, "KES %,.2f", (bet.amount ?: 0L) / 100.0)); Text(bet.status ?: "Unknown", color = Lime, fontSize = 12.sp)
                     }
                 }
             }
