@@ -15,6 +15,8 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
+import java.io.IOException
+import org.json.JSONObject
 
 private const val BASE_URL = "https://www.paabet.co.ke/"
 private const val PLAYER_COOKIE = "__Host-PaaPlayer"
@@ -141,6 +143,20 @@ class CsrfInterceptor : Interceptor {
         return chain.proceed(builder.build())
     }
 }
+
+class ApiErrorInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val response = chain.proceed(chain.request())
+        if (response.isSuccessful) return response
+        val payload = response.peekBody(64 * 1024).string()
+        val message = runCatching {
+            JSONObject(payload).optJSONObject("error")?.optString("message")
+        }.getOrNull()?.takeIf { !it.isNullOrBlank() }
+            ?: "PAABET request failed (HTTP ${response.code})"
+        response.close()
+        throw IOException(message)
+    }
+}
 data class ApiClient(val api: PaabetApi, val csrf: CsrfInterceptor)
 
 object ApiFactory {
@@ -149,6 +165,7 @@ object ApiFactory {
         val client = OkHttpClient.Builder()
             .cookieJar(SessionCookieJar(SecureSessionStore(context)))
             .addInterceptor(csrf)
+            .addInterceptor(ApiErrorInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
