@@ -115,11 +115,25 @@ fun PaabetApp(client: ApiClient) {
                     "Game" -> GamePage(game, user != null, config, serverOffsetMs,
                         onRefresh = { scope.launch { runCatching { reload() }.onFailure { snack.showSnackbar(it.message ?: "Refresh failed") } } },
                         onLogin = { authOpen = true },
-                        onBet = { stake ->
+                        onBet = { slot, stake ->
                             scope.launch {
-                                runCatching { api.placeBet(BetRequest(slot = 1, amount = stake)) }
+                                runCatching { api.placeBet(BetRequest(slot = slot, amount = stake)) }
                                     .onSuccess { reload(); snack.showSnackbar("Bet request sent") }
                                     .onFailure { snack.showSnackbar(it.message ?: "Bet failed") }
+                            }
+                        },
+                        onCancel = { roundId, slot ->
+                            scope.launch {
+                                runCatching { api.cancelBet(RoundActionRequest(roundId, slot)) }
+                                    .onSuccess { reload(); snack.showSnackbar("Bet cancelled") }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Cancel failed") }
+                            }
+                        },
+                        onCashout = { roundId, slot ->
+                            scope.launch {
+                                runCatching { api.cashout(RoundActionRequest(roundId, slot)) }
+                                    .onSuccess { reload(); snack.showSnackbar("Cash-out request processed") }
+                                    .onFailure { snack.showSnackbar(it.message ?: "Cash-out failed") }
                             }
                         })
                     "Wallet" -> WalletPage(user != null, wallet, onLogin = { authOpen = true },
@@ -205,7 +219,8 @@ fun PaabetApp(client: ApiClient) {
 }
 
 @Composable private fun GamePage(game: GameStateDto?, signedIn: Boolean, config: ApiResponse?, serverOffsetMs: Long, onRefresh: () -> Unit,
-                                 onLogin: () -> Unit, onBet: (Int) -> Unit) {
+                                 onLogin: () -> Unit, onBet: (Int, Int) -> Unit,
+                                 onCancel: (Long, Int) -> Unit, onCashout: (Long, Int) -> Unit) {
     var amount by remember { mutableStateOf("10") }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { SectionTitle("Crash game", "Follow live rounds and recent results") }
@@ -229,9 +244,29 @@ fun PaabetApp(client: ApiClient) {
                 Text("PLACE YOUR BET", fontWeight = FontWeight.Bold)
                 OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Stake (KES)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                Button(onClick = { if (signedIn) onBet(amount.toIntOrNull() ?: 0) else onLogin() },
-                    modifier = Modifier.fillMaxWidth()) {
-                    Text(if (signedIn) "PLACE BET" else "SIGN IN TO PLAY")
+                val roundId = game?.round?.id ?: 0L
+                val serverNow = System.currentTimeMillis() + serverOffsetMs
+                val running = serverNow >= (game?.round?.starts_at_ms ?: Long.MAX_VALUE)
+                val myBets = game?.me?.bets.orEmpty().filter { it.round_id == roundId }
+                (1..2).forEach { slot ->
+                    val activeBet = myBets.firstOrNull { it.slot == slot && it.status == "active" }
+                    Button(
+                        enabled = roundId > 0 && (activeBet != null || !running),
+                        onClick = {
+                            if (!signedIn) onLogin()
+                            else if (activeBet != null && running) onCashout(roundId, slot)
+                            else if (activeBet != null) onCancel(roundId, slot)
+                            else onBet(slot, amount.toIntOrNull() ?: 0)
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                    ) {
+                        Text(when {
+                            !signedIn -> "Sign in to play · slot $slot"
+                            activeBet != null && running -> "Cash out · slot $slot"
+                            activeBet != null -> "Cancel bet · slot $slot"
+                            else -> "Place bet · slot $slot"
+                        })
+                    }
                 }
                 Text("18+ only. Only stake what you can afford to lose.", color = Muted, fontSize = 11.sp)
             }
