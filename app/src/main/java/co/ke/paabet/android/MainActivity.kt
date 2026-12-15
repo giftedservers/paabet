@@ -3,6 +3,7 @@ package co.ke.paabet.android
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -109,8 +112,14 @@ fun PaabetApp(client: ApiClient) {
             }) { inset ->
             Column(Modifier.fillMaxSize().padding(inset).padding(horizontal = 18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(R.drawable.paabet_logo),
+                        contentDescription = "PAABET brand logo",
+                        modifier = Modifier.size(64.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("PAABET", color = Lime, fontSize = 27.sp, fontWeight = FontWeight.Black)
                         Text("PLAY RESPONSIBLY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
                     }
                     TextButton(onClick = { authOpen = true }) { Text(if (user == null) "Sign in" else (user?.name ?: "Account")) }
