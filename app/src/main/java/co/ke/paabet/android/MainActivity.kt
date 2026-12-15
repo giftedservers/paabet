@@ -284,7 +284,7 @@ fun PaabetApp(client: ApiClient) {
                 (1..2).forEach { slot ->
                     val activeBet = myBets.firstOrNull { it.slot == slot && it.status == "active" }
                     Button(
-                        enabled = roundId > 0 && (activeBet != null || !running),
+                        enabled = !signedIn || (roundId > 0 && (activeBet != null || !running)),
                         onClick = {
                             if (!signedIn) onLogin()
                             else if (activeBet != null && running) onCashout(roundId, slot)
