@@ -137,7 +137,7 @@ fun PaabetApp(client: ApiClient) {
                                     .onFailure { snack.showSnackbar(it.message ?: "Cash-out failed") }
                             }
                         })
-                    "Wallet" -> WalletPage(user != null, wallet, onLogin = { authOpen = true },
+                    "Wallet" -> WalletPage(user != null, wallet, config, onLogin = { authOpen = true },
                         onDeposit = { v ->
                             scope.launch {
                                 runCatching { api.deposit(AmountRequest(v)) }
@@ -304,7 +304,7 @@ fun PaabetApp(client: ApiClient) {
     }
 }
 
-@Composable private fun WalletPage(signedIn: Boolean, wallet: ApiResponse?, onLogin: () -> Unit,
+@Composable private fun WalletPage(signedIn: Boolean, wallet: ApiResponse?, config: ApiResponse?, onLogin: () -> Unit,
                                    onDeposit: (Int) -> Unit, onWithdraw: (Int) -> Unit, onCheckDeposit: (Long) -> Unit) {
     var amount by remember { mutableStateOf("100") }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -315,10 +315,13 @@ fun PaabetApp(client: ApiClient) {
         }
         OutlinedTextField(amount, { amount = it.filter(Char::isDigit) }, label = { Text("Amount (KES)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        Button(onClick = { if (signedIn) onDeposit(amount.toIntOrNull() ?: 0) else onLogin() },
+        Button(enabled = signedIn && config?.deposits_enabled == true, onClick = { if (signedIn) onDeposit(amount.toIntOrNull() ?: 0) else onLogin() },
             modifier = Modifier.fillMaxWidth()) { Text("Deposit with M-Pesa") }
-        OutlinedButton(onClick = { if (signedIn) onWithdraw(amount.toIntOrNull() ?: 0) else onLogin() },
+        OutlinedButton(enabled = signedIn && config?.withdrawals_enabled == true, onClick = { if (signedIn) onWithdraw(amount.toIntOrNull() ?: 0) else onLogin() },
             modifier = Modifier.fillMaxWidth()) { Text("Withdraw to M-Pesa") }
+        if (config?.deposits_enabled == false || config?.withdrawals_enabled == false) {
+            Text("Payments are currently disabled by the server configuration.", color = Muted, fontSize = 12.sp)
+        }
         Text("A payment is credited only after server confirmation. Avoid repeating pending requests.",
             color = Muted, fontSize = 12.sp)
         Text("Recent transactions", fontWeight = FontWeight.Bold)
