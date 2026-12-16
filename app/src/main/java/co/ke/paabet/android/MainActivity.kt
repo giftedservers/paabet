@@ -123,6 +123,43 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onPageFinished(view: WebView, url: String?) {
+                    // Keep the site's login/register dialog fully inside the
+                    // usable phone viewport, including when the soft keyboard opens.
+                    view.evaluateJavascript("""
+                        (function() {
+                          var id = 'paabet-android-viewport-fix';
+                          var style = document.getElementById(id);
+                          if (!style) {
+                            style = document.createElement('style');
+                            style.id = id;
+                            document.head.appendChild(style);
+                          }
+                          style.textContent = [
+                            'dialog[open] {',
+                            '  box-sizing: border-box !important;',
+                            '  width: min(480px, calc(100vw - 28px)) !important;',
+                            '  max-width: calc(100vw - 28px) !important;',
+                            '  max-height: calc(100vh - 40px) !important;',
+                            '  max-height: calc(100dvh - 40px) !important;',
+                            '  overflow-x: hidden !important;',
+                            '  overflow-y: auto !important;',
+                            '  overscroll-behavior: contain;',
+                            '}',
+                            '@media (max-width: 600px) {',
+                            '  dialog[open] {',
+                            '    top: 50% !important;',
+                            '    left: 14px !important;',
+                            '    right: 14px !important;',
+                            '    margin: 0 auto !important;',
+                            '    transform: translateY(-50%) !important;',
+                            '    padding: 0 16px 18px !important;',
+                            '    border-radius: 18px !important;',
+                            '  }',
+                            '  dialog[open] .dlg-head { padding-top: 12px; }',
+                            '}'
+                          ].join('\\n');
+                        })();
+                    """.trimIndent(), null)
                     this@MainActivity.progress.progress = 100
                     this@MainActivity.progress.postDelayed({ this@MainActivity.progress.visibility = View.GONE }, 180)
                     CookieManager.getInstance().flush()
